@@ -184,7 +184,12 @@ services:
 volumes:
   pgdata:
 ```
-Use the variable names **your** app expects. Many apps take a single `DATABASE_URL` instead.
+Use the variable names **your** app expects. Many apps (Umami, most Prisma, Rails and Django apps) take a single `DATABASE_URL` instead:
+```yaml
+    environment:
+      DATABASE_URL: postgresql://{{app}}:localdev@db:5432/{{app}}
+```
+> 🔧 Read your app's docs for its other required variables too. Umami, for example, also needs `APP_SECRET`: a long random string that you generate once (`openssl rand -hex 32`) and later keep in Secrets Manager.
 $ docker compose up -d && curl -s -o /dev/null -w "%{http_code}\n" http://localhost:{{port}}{{health}}
 ```output
 [+] Running 3/3
@@ -723,6 +728,33 @@ resource "aws_ecs_task_definition" "this" {
 }
 ```
 `valueFrom = "<secret ARN>:password::"` picks one JSON key out of the secret, so the password reaches the app as an environment variable without ever being written down.
+
+## If your app wants one DATABASE_URL
+ECS can inject a whole secret, or one JSON key of it, but it **can't glue pieces together** into `postgresql://user:password@host:5432/db`. And because `manage_master_user_password = true`, Terraform never sees the password, so it can't build the URL either. The clean fix: keep injecting the parts as above (`DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`) and let a tiny entrypoint assemble the URL inside the container at start-up.
+```sh file=docker-entrypoint.sh
+#!/bin/sh
+set -e
+# Build DATABASE_URL from the parts ECS injected. URL-encode user and password:
+# RDS-generated passwords can contain characters like # ? % that would break a URL.
+if [ -z "$DATABASE_URL" ] && [ -n "$DB_HOST" ]; then
+  DATABASE_URL=$(node -e 'const e = encodeURIComponent, v = process.env;
+    console.log(`postgresql://${e(v.DB_USER)}:${e(v.DB_PASSWORD)}@${v.DB_HOST}:5432/${v.DB_NAME}?sslmode=require`)')
+  export DATABASE_URL
+fi
+exec "$@"
+```
+Then wire it into the Dockerfile's final stage, keeping the app's original start command:
+```dockerfile
+COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/
+ENTRYPOINT ["docker-entrypoint.sh"]
+CMD ["<the image's original start command>"]
+```
+- `node -e` works in Node-based images (Umami is one). In a Python image, use `python3 -c` with `urllib.parse.quote`.
+- `?sslmode=require`: RDS for PostgreSQL 15+ refuses unencrypted connections by default (`rds.force_ssl = 1`).
+- Locally, Compose sets `DATABASE_URL` directly, so the script leaves it alone. The same image works in both places.
+- Other secrets the app needs (e.g. Umami's `APP_SECRET`) go in their own Secrets Manager secret, created once by hand or with Terraform, and are added to the `secrets` list like the password. Give the execution role `secretsmanager:GetSecretValue` on that ARN too.
+
+> 🔧 Check it worked from CloudWatch Logs: the app should log a successful database connection or migration. A `P1000`/`authentication failed` error usually means an un-encoded special character; `no pg_hba.conf entry … no encryption` means `sslmode` is missing.
 
 ## The service, with rollback
 ```hcl file=infra/modules/ecs/service.tf
