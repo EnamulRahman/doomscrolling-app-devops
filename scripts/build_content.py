@@ -235,6 +235,7 @@ def build_lab():
         meta, body = split_frontmatter(open(path, encoding="utf-8").read())
         tracks.append({"id": meta.get("id") or os.path.basename(path)[3:-3], "title": meta.get("title", ""),
                        "icon": meta.get("icon", "🛠️"), "summary": meta.get("summary", ""),
+                       "project": meta.get("project", "").lower() == "true",
                        "stages": build_stages(body, path)})
     return tracks
 

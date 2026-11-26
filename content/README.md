@@ -97,3 +97,9 @@ what the terminal prints
 - [ ] …
 - [x] …
 ```
+
+### Personalised tracks
+
+Add `project: true` to a track's frontmatter and use these tokens anywhere in it. They're replaced with the learner's **⚙️ My project** values:
+`{{app}}` `{{port}}` `{{health}}` `{{github}}` `{{repo}}` `{{domain}}` `{{host}}` `{{fqdn}}` (host.domain) `{{region}}` `{{account}}` `{{bucket}}` `{{email}}` `{{ecr}}` (the ECR image URL).
+Tokens have no spaces inside the braces, so GitHub Actions `${{ … }}` and Helm `{{ .Values… }}` are left alone.

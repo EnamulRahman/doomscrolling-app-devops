@@ -417,6 +417,62 @@
     },
   };
 
+  // ================================================================= MY PROJECT (values the project track fills in)
+  const PROJECT_FIELDS = [
+    ["app", "App name (lowercase, no spaces)", "myapp"],
+    ["port", "Port the app listens on", "3000"],
+    ["health", "Health-check path", "/health"],
+    ["github", "GitHub username", "your-username"],
+    ["repo", "Infra repo name", "myapp-aws-infra"],
+    ["domain", "Your domain (hosted zone)", "example.com"],
+    ["host", "Subdomain for the app", "app"],
+    ["region", "AWS Region", "eu-west-2"],
+    ["account", "AWS account ID", "123456789012"],
+    ["bucket", "Terraform state bucket (globally unique)", "myapp-tfstate-example"],
+    ["email", "Alert email", "you@example.com"],
+  ];
+  const project = () => {
+    const p = {};
+    PROJECT_FIELDS.forEach(([k, , d]) => { const v = ((S.project || {})[k] || "").trim(); p[k] = v || d; });
+    p.fqdn = `${p.host}.${p.domain}`;
+    p.ecr = `${p.account}.dkr.ecr.${p.region}.amazonaws.com/${p.app}`;
+    return p;
+  };
+  // Swap {{key}} tokens for the learner's values. HTML fields get escaped values; code and commands get raw ones.
+  const HTML_KEYS = new Set(["html", "t", "why", "explain"]);
+  function fill(obj, key) {
+    if (typeof obj === "string") {
+      if (!obj.includes("{{")) return obj;
+      const p = project();
+      return obj.replace(/\{\{(\w+)\}\}/g, (m, k) => (k in p ? (HTML_KEYS.has(key) ? esc(p[k]) : p[k]) : m));
+    }
+    if (Array.isArray(obj)) return obj.map((x) => fill(x, key));
+    if (obj && typeof obj === "object") { const o = {}; for (const [k, v] of Object.entries(obj)) o[k] = fill(v, k); return o; }
+    return obj;
+  }
+  function openProjectSheet(onSave) {
+    openSheet("My project", (body) => {
+      body.appendChild(el("p", "muted small", "These values fill in every command and code snippet in the project track. They're saved on this device only."));
+      const form = el("form", "proj-form");
+      const cur = S.project || {};
+      PROJECT_FIELDS.forEach(([k, label, d]) => {
+        const row = el("label", "proj-row", `<span>${esc(label)}</span>`);
+        const inp = document.createElement("input");
+        inp.name = k; inp.placeholder = d; inp.value = cur[k] || ""; inp.autocapitalize = "off"; inp.spellcheck = false;
+        row.appendChild(inp); form.appendChild(row);
+      });
+      const btn = el("button", "btn primary", "Save");
+      btn.type = "submit"; form.appendChild(btn);
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        S.project = {};
+        new FormData(form).forEach((v, k) => { S.project[k] = String(v).trim().replace(/[<>"'`]/g, ""); });
+        save(); sheet.close(); onSave && onSave();
+      };
+      body.appendChild(form);
+    });
+  }
+
   // ================================================================= BUILD LAB (several tracks)
   const lab = {
     feed: $("#view-lab"),
@@ -433,6 +489,7 @@
       if (!s) { toolbar.replaceChildren(); return; }
       toolbar.replaceChildren(stat("labStat", `🛠️ ${this.doneAll()}/${this.total()}`),
         ...chips(LAB.map((t) => ({ id: t.id, label: `${t.icon} ${t.title}` })), this.track.id, (id) => this.setTrack(id)),
+        ...(this.track.project ? chips([{ id: "p", label: "⚙️ My project" }], "", () => openProjectSheet(() => this.render())) : []),
         ...chips([{ id: "s", label: `${this.stage + 1}. ${s.title}`, wide: true }], "", () => this.openSheet()));
     },
     setTrack(id) {
@@ -457,7 +514,9 @@
       const first = stepIdx ?? s.steps.findIndex((_, i) => !S.lab[this.key(this.stage, i)]);
       requestAnimationFrame(() => { const t = first > 0 ? f.children[first + 1] : f.children[0]; f.scrollTop = t ? t.offsetTop : 0; f._check(); });
     },
-    cover(s) {
+    fill(x) { return this.track && this.track.project ? fill(x) : x; },
+    cover(s0) {
+      const s = this.fill(s0);
       const si = this.stage, done = this.stageDone(si);
       const node = card(`
         <div class="meta"><span class="badge accent">${this.track.icon} ${esc(this.track.title)} · Stage ${si + 1} of ${this.stages.length}</span>${s.time ? `<span>⏱ ${esc(s.time)}</span>` : ""}<span>${done}/${s.steps.length} steps done</span></div>
@@ -468,7 +527,8 @@
       hydrate(node, s.intro);
       return node;
     },
-    stepEl(s, st, i) {
+    stepEl(s, st0, i) {
+      const st = this.fill(st0);
       const si = this.stage, k = this.key(si, i), done = !!S.lab[k];
       const node = card(`
         <div class="meta"><span class="badge accent">${s.icon} Stage ${si + 1}</span><span>Step ${i + 1}/${s.steps.length}</span>${done ? `<span class="badge good">done</span>` : ""}</div>
