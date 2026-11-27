@@ -1,9 +1,9 @@
 // Offline cache for the app shell and content. Bump VERSION whenever files change.
-const VERSION = "devopsscroll-v6";
+const VERSION = "devopsscroll-v7";
 const FILES = [
   "./", "index.html", "styles.css", "js/app.js", "manifest.webmanifest",
   "data/curriculum.js", "data/mcq.js", "data/scen.js", "data/lab.js",
-  "vendor/mermaid.min.js",
+  "vendor/mermaid.min.js", "vendor/qrcode-generator.js",
   "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png",
   "feed/index.html", "feed/styles.css", "feed/app.js", "feed/config.js",
 ];

@@ -9,7 +9,7 @@ Memos source → Docker (multi-stage image) → Terraform (VPC, ALB, ECS Fargate
             → GitHub Actions (build, scan, deploy with OIDC, health check, rollback)
 ```
 
-All content is built into the app: no backend, no accounts and no project of your own needed to start. It works offline once installed, and progress is saved on each device.
+All content is built into the app: no backend, no accounts and no project of your own needed to start. It works offline once installed, and progress is saved on each device. Use ☁️ Sync to carry it between devices.
 
 ## Five tabs
 
@@ -27,6 +27,14 @@ All content is built into the app: no backend, no accounts and no project of you
 The example uses placeholders: `your-username` (GitHub), `example.com` / `memos.example.com` (domain), `memos-tfstate-example` (state bucket) and `123456789012` (AWS account). Swap in your own when you build it for real.
 
 > ⚠️ Building either Lab track for real creates billable AWS resources (NAT gateways, load balancers and, for EKS, the control plane cost money every hour). Set a budget alert first and run the clean-up steps when you finish practising.
+
+## Carry on across devices
+
+Progress is saved in your browser: Learn cards seen, ticked Lab steps, Quiz and Scenario answers, and your ⚙️ My project values. To continue on another device, tap **☁️** in the top bar. Scan the QR code with your phone, or copy the link and send it to yourself. Opening the link on the other device **merges** progress, so you can sync either way as often as you like and nothing is lost.
+
+It's free and needs no account. The progress is packed (a few hundred characters) into the `#sync=` part of the link. Browsers never send that part to a server, so nothing is stored online. Both devices need to be on the same version of the app, so refresh both first if the app says they differ.
+
+Test: `python3 -m http.server 8766`, then `node tests/sync.test.js` (needs Playwright).
 
 ## Run it
 

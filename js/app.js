@@ -16,11 +16,15 @@
   const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const plain = (h) => String(h || "").replace(/<[^>]+>/g, "");
 
-  // ---------------------------------------------------------------- progress (this device only)
+  // ---------------------------------------------------------------- progress (saved on this device; ☁️ Sync carries it to others)
   const S = (() => { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch { return {}; } })();
   S.learn ||= {}; S.quiz ||= {}; S.scen ||= {}; S.lab ||= {}; S.ui ||= {};
   let saveT = null;
-  const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch {} }, 150); };
+  const flush = () => { clearTimeout(saveT); saveT = null; try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch {} };
+  const save = () => { clearTimeout(saveT); saveT = setTimeout(flush, 150); };
+  // write any pending change before the page is hidden or closed (phones kill background tabs)
+  addEventListener("pagehide", () => saveT && flush());
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && saveT) flush(); });
 
   // ---------------------------------------------------------------- diagrams (Mermaid, loaded on first use)
   const dark = matchMedia("(prefers-color-scheme: dark)").matches;
@@ -641,6 +645,140 @@
     }
   });
 
-  tabs.show(S.ui.tab && views[S.ui.tab] ? S.ui.tab : "learn");
+  // ================================================================= SYNC between devices (no server: progress travels in a link)
+  // Progress is packed, deflate-compressed and base64url-encoded into "#sync=DS2.…".
+  // Opening the link on another device MERGES it, so syncing works both ways and never loses anything.
+  const b64u = {
+    enc: (bytes) => { let bin = ""; bytes.forEach((b) => (bin += String.fromCharCode(b))); return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); },
+    dec: (str) => Uint8Array.from(atob(str.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)),
+  };
+  const pipe = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+  const canZip = typeof CompressionStream === "function" && typeof DecompressionStream === "function";
+  // Compact form: progress is laid out against the content (cards, questions, steps) as strings of
+  // flags, which deflate shrinks to a link short enough for a QR code. A content signature stops two
+  // devices on different app versions from mismatching positions.
+  const SIG = OD_hash([MODULES.map((m) => m.id + ":" + learn.flat(m).length), MCQ.map((q) => q.id), SCEN.map((x) => x.id), LAB.map((t) => t.stages.map((st) => st.steps.length))].join("|"));
+  function OD_hash(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
+  const labKeys = (t) => t.stages.flatMap((st, si) => st.steps.map((_, i) => lab.key(si, i, t)));
+  function pack() {
+    const qIdx = new Map(MCQ.map((q, i) => [q.id, i])), extra = {};
+    const Q = MCQ.map((q) => { const r = S.quiz[q.id]; return r ? `${r.r || 0}.${r.w || 0}` : ""; }).join(",");
+    for (const [k, r] of Object.entries(S.quiz)) if (!qIdx.has(k)) extra[k] = r;
+    return {
+      s: SIG,
+      L: MODULES.map((m) => { const p = S.learn[m.id]; if (!p) return 0; const n = learn.flat(m).length; let b = ""; for (let i = 0; i < n; i++) b += p.seen[i] ? 1 : 0; return [p.last || 0, b]; }),
+      Q, X: extra,
+      C: SCEN.map((x) => S.scen[x.id] || "-").join(""),
+      B: LAB.map((t) => labKeys(t).map((k) => (S.lab[k] ? 1 : 0)).join("")),
+      P: S.project || {}, U: S.ui,
+    };
+  }
+  function unpack(d) {
+    if (d.s !== SIG) return { stale: true };
+    const learnOut = {}, quizOut = { ...(d.X || {}) }, scenOut = {}, labOut = {};
+    MODULES.forEach((m, i) => { const e = (d.L || [])[i]; if (!Array.isArray(e)) return; const seen = {}; [...String(e[1])].forEach((c, j) => { if (c === "1") seen[j] = 1; }); learnOut[m.id] = { seen, last: +e[0] || 0 }; });
+    String(d.Q || "").split(",").forEach((v, i) => { if (v && MCQ[i]) { const [r, w] = v.split("."); quizOut[MCQ[i].id] = { r: +r || 0, w: +w || 0 }; } });
+    [...String(d.C || "")].forEach((c, i) => { if ((c === "r" || c === "w") && SCEN[i]) scenOut[SCEN[i].id] = c; });
+    LAB.forEach((t, ti) => { const bits = String((d.B || [])[ti] || ""); labKeys(t).forEach((k, j) => { if (bits[j] === "1") labOut[k] = 1; }); });
+    return { learn: learnOut, quiz: quizOut, scen: scenOut, lab: labOut, project: d.P, ui: d.U };
+  }
+  async function exportCode() {
+    const json = new TextEncoder().encode(JSON.stringify(pack()));
+    return canZip ? "DS2." + b64u.enc(await pipe(json, new CompressionStream("deflate-raw"))) : "DS2r." + b64u.enc(json);
+  }
+  async function importCode(raw) {
+    const m = String(raw).trim().match(/DS2(r?)\.([A-Za-z0-9_-]+)/); if (!m) return null;
+    let d;
+    try {
+      let bytes = b64u.dec(m[2]);
+      if (!m[1]) { if (!canZip) return null; bytes = await pipe(bytes, new DecompressionStream("deflate-raw")); }
+      d = JSON.parse(new TextDecoder().decode(bytes));
+    } catch { return null; }
+    if (!d || typeof d !== "object") return null;
+    d = unpack(d);
+    if (d.stale) return { stale: true };
+    if (!d || typeof d !== "object") return null;
+    const obj = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : {});
+    const before = count();
+    // Learn: union of cards seen; furthest position wins
+    for (const [id, p] of Object.entries(obj(d.learn))) {
+      const mine = (S.learn[id] ||= { seen: {}, last: 0 });
+      Object.assign(mine.seen, obj(p.seen)); mine.last = Math.max(mine.last || 0, +p.last || 0);
+    }
+    // Quiz: keep the higher right/wrong tallies (max, not sum, so re-syncing doesn't double count)
+    for (const [id, r] of Object.entries(obj(d.quiz))) {
+      const mine = (S.quiz[id] ||= { r: 0, w: 0 });
+      mine.r = Math.max(mine.r || 0, +r.r || 0); mine.w = Math.max(mine.w || 0, +r.w || 0);
+    }
+    // Scenarios: answered anywhere counts; a right answer beats a wrong one
+    for (const [id, v] of Object.entries(obj(d.scen))) if (v === "r" || v === "w") S.scen[id] = S.scen[id] === "r" ? "r" : v;
+    // Lab: union of ticked steps
+    for (const [k, v] of Object.entries(obj(d.lab))) if (v) S.lab[k] = 1;
+    // My project: fill in fields that are empty here (never overwrite what you typed on this device)
+    S.project ||= {};
+    for (const [k, v] of Object.entries(obj(d.project))) if (!S.project[k] && typeof v === "string") S.project[k] = v.replace(/[<>"'`]/g, "").slice(0, 120);
+    // Pick up where the other device left off (tab, module, lab track and stage, filters)
+    for (const [k, v] of Object.entries(obj(d.ui))) if (typeof v === "string" || typeof v === "number") S.ui[k] = v;
+    flush();
+    const after = count();
+    return { cards: after.cards - before.cards, quiz: after.quiz - before.quiz, scen: after.scen - before.scen, lab: after.lab - before.lab };
+  }
+  function count() {
+    return { cards: Object.values(S.learn).reduce((a, p) => a + Object.keys(p.seen || {}).length, 0), quiz: Object.keys(S.quiz).length, scen: Object.keys(S.scen).length, lab: Object.keys(S.lab).length };
+  }
+  function summary(c) {
+    const parts = [[c.cards, "cards"], [c.lab, "lab steps"], [c.quiz, "quiz questions"], [c.scen, "scenarios"]].filter(([n]) => n > 0).map(([n, w]) => `${n} ${w}`);
+    return parts.length ? `Synced: added ${parts.join(", ")} from your other device.` : "Synced. You were already up to date.";
+  }
+  function afterImport(res) {
+    // rebuild every view from the merged progress
+    learn.module = MODULES.find((m) => m.id === S.ui.module) || learn.module;
+    lab.track = LAB.find((t) => t.id === S.ui.labTrack) || lab.track;
+    Object.keys(rendered).forEach((k) => delete rendered[k]);
+    if (sheet.open) sheet.close();
+    tabs.show(S.ui.tab && views[S.ui.tab] ? S.ui.tab : "learn");
+    if (res && res.stale) toast("Your devices are on different versions of the app. Refresh both (pull down, or Ctrl+Shift+R), then sync again.", true);
+    else toast(res ? summary(res) : "That doesn't look like a valid sync link. Try copying it again.", !res);
+  }
+  function toast(msg, bad) {
+    const t = el("div", "toast" + (bad ? " bad" : ""), esc(msg)); (sheet.open ? sheet : document.body).appendChild(t);
+    setTimeout(() => t.remove(), 3500);
+  }
+  async function openSyncSheet() {
+    const code = await exportCode(), web = /^https?:$/.test(location.protocol);
+    const link = `${location.origin}${location.pathname}#sync=${code}`, c = count();
+    openSheet("☁️ Continue on another device", (body) => {
+      body.appendChild(el("p", "muted small", `Your progress (${c.cards} cards, ${c.lab} lab steps, ${c.quiz} quiz questions, ${c.scen} scenarios, plus your ⚙️ My project settings) is saved in this browser. To carry it over, open this link on your other device. Progress <b>merges</b>, so you can sync in either direction as often as you like. It's free and private: no account, and nothing is stored on a server.`));
+      if (web && window.qrcode) {
+        try { const q = window.qrcode(0, "L"); q.addData(link); q.make(); body.appendChild(el("div", "sync-qr", q.createSvgTag({ cellSize: 3, margin: 2, scalable: true }) + '<p class="muted small">Scan with your phone\'s camera.</p>')); }
+        catch { body.appendChild(el("p", "muted small", "There's too much progress to fit in a QR code, so copy the link instead.")); }
+      }
+      body.appendChild(el("h3", "sync-h", "1 · Send yourself this link"));
+      const row = el("div", "sync-row"), out = document.createElement("input");
+      out.readOnly = true; out.value = web ? link : code; out.setAttribute("aria-label", "Sync link");
+      const copy = el("button", "btn primary small", "Copy"); copy.type = "button";
+      copy.onclick = async () => { try { await navigator.clipboard.writeText(out.value); } catch { out.select(); document.execCommand("copy"); } copy.textContent = "Copied ✓"; };
+      row.append(out, copy); body.appendChild(row);
+      body.appendChild(el("p", "muted small", web ? "Paste it into a note, email or message to yourself, then open it on the other device." : "You're running from a local file, so this is a code. Paste it into the box below on the other device."));
+      body.appendChild(el("h3", "sync-h", "2 · Or paste a link/code from another device"));
+      const row2 = el("div", "sync-row"), inp = document.createElement("input");
+      inp.placeholder = "https://…#sync=DS2.…  or  DS2.…"; inp.setAttribute("aria-label", "Paste a sync link or code");
+      const load = el("button", "btn small", "Load"); load.type = "button";
+      load.onclick = async () => { const r = await importCode(inp.value); if (!r) { toast("That doesn't look like a valid sync link or code.", true); return; } afterImport(r); };
+      row2.append(inp, load); body.appendChild(row2);
+    });
+  }
+  const syncBtn = el("button", "icon-btn sync-btn", "☁️"); syncBtn.type = "button"; syncBtn.title = "Sync with another device"; syncBtn.setAttribute("aria-label", "Sync with another device");
+  syncBtn.onclick = openSyncSheet; document.querySelector(".topbar").appendChild(syncBtn);
+  async function syncFromHash() {
+    if (!/^#sync=/.test(location.hash)) return false;
+    const r = await importCode(location.hash);
+    try { history.replaceState(null, "", location.pathname + location.search); } catch {}
+    afterImport(r); return true;
+  }
+  window.addEventListener("hashchange", syncFromHash);
+  window.DS_SYNC = { exportCode, importCode, state: () => S };
+
+  syncFromHash().then((done) => { if (!done) tabs.show(S.ui.tab && views[S.ui.tab] ? S.ui.tab : "learn"); });
   if ("serviceWorker" in navigator && /^https:|^http:\/\/localhost/.test(location.href)) navigator.serviceWorker.register("sw.js").catch(() => {});
 })();
