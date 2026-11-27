@@ -75,6 +75,8 @@ flowchart LR
 | `terraform plan -out=tfplan` | show **and save** the changes |
 | `terraform apply tfplan` | apply exactly that plan |
 
+> 🔧 **In my EKS project:** "undeclared local value" came from running Terraform in the repo root instead of `terraform/`. My Makefile now uses `terraform -chdir=terraform`.
+
 ### Reading a plan
 ```output
   # aws_ecs_service.this will be updated in-place
@@ -124,6 +126,8 @@ backend "s3" {
   use_lockfile = true
 }
 ```
+
+> 🔧 **In my EKS project:** `backend "s3"` with `use_lockfile = true` and `encrypt = true`: S3 native locking, no DynamoDB table (Terraform 1.10+).
 
 ### The bootstrap pattern
 There's a chicken-and-egg problem: the state bucket can't store its own state before it exists. So Memos uses **two stacks**:
@@ -185,6 +189,8 @@ module "alb" {
   certificate_arn = module.acm.certificate_arn
 }
 ```
+
+> 🔧 **In my EKS project:** the community `terraform-aws-modules/vpc` (~> 6.0), `eks` (~> 21.0) and `iam` IRSA modules. v21 of the EKS module renamed `cluster_name` to `name`, which is why pinning matters.
 
 ### Variables, tfvars and outputs
 ```hcl

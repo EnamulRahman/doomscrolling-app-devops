@@ -14,6 +14,8 @@ Anything a container writes to its own file system **vanishes with the pod**. Da
 
 > 🔧 **Same lesson as the ECS example:** Memos keeps SQLite inside the container, so every redeploy loses it. On Kubernetes the fix is a PVC; on ECS it's EFS or RDS.
 
+> 🔧 **In my EKS project:** the known gap. Memos has no PVC yet, so notes are lost on restart and it can't run 2 replicas (two separate SQLite files). Fix: EBS CSI driver + PVC, or Postgres.
+
 ### PV, PVC and StorageClass
 ```mermaid
 flowchart LR
@@ -256,6 +258,8 @@ Two different products share almost the same name:
 The Kubernetes project also recommends the **Gateway API**, Ingress's more expressive successor, for new work.
 
 > ⚠️ Annotations copied from old ingress-nginx tutorials do **nothing** on F5's controller.
+
+> 🔧 **In my EKS project:** the F5 NGINX chart (`helm.nginx.com/stable`, chart `nginx-ingress`), IngressClass `nginx`, with its Service annotated to create an **NLB**. One replica in the lab; 2+ in production.
 
 ### Check
 ? You create an Ingress and nothing happens. Why?

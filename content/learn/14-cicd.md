@@ -54,6 +54,8 @@ flowchart TB
 - **Jobs** run on fresh **runners** (VMs), in parallel unless they declare `needs:`.
 - **Steps** run in order: a shell command (`run:`) or a reusable **action** (`uses:`).
 
+> 🔧 **In my EKS project:** `ci.yml` runs three jobs in parallel on every push and PR: terraform (fmt, `init -backend=false`, validate), Checkov (`--soft-fail` while learning) and Trivy (HIGH and CRITICAL on `neosmemo/memos:stable`).
+
 ### Triggers
 ```yaml
 on:

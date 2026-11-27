@@ -133,6 +133,8 @@ spec:
       targetPort: 8080  # the container's port
 ```
 
+> 🔧 **In my EKS project:** Service `memos` port **80** → targetPort **5230** → containerPort **5230**. And a Service named `memos` makes Kubernetes inject `MEMOS_PORT=tcp://…` into pods, which broke Memos until I set `enableServiceLinks: false`.
+
 ### Testing a Service
 ```output
 # 1) tunnel it to your laptop (testing only)
@@ -179,6 +181,8 @@ resources:
 | **CPU** | only **slowed down** (throttled) |
 
 Many teams set a memory limit but no CPU limit. A pod stuck `Pending` with "Insufficient cpu" means the requests don't fit on any node.
+
+> 🔧 **In my EKS project:** Memos requests `100m` CPU and `128Mi`, with a `256Mi` memory limit.
 
 ### Readiness vs liveness
 ```mermaid
@@ -247,6 +251,8 @@ flowchart TB
   D --> E["netshoot pod: curl the Service<br/>from inside"]
   E --> F["kubectl exec into the pod<br/>look around"]
 ```
+
+> 🔧 **In my EKS project:** I follow the request path: **DNS → certificate → NGINX → endpoints → pod logs**, and stop at the first broken layer.
 
 ### Check
 ? A pod is `CrashLoopBackOff`. Which command shows why the **last** run crashed?

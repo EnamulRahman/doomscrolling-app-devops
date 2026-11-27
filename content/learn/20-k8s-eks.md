@@ -82,6 +82,8 @@ module "eks" {
 ```
 > ⚠️ Module major versions rename inputs (v21 uses `name` and `kubernetes_version`, not `cluster_name`/`cluster_version`). Always read the module's upgrade notes.
 
+> 🔧 **In my EKS project:** Kubernetes 1.37, 2 × t3.large (Amazon Linux 2023, scales 1–3) in private subnets, `vpc-cni` with `before_compute = true`, `enable_irsa = true`, and `enable_cluster_creator_admin_permissions = true` so eks-admin can use kubectl straight away.
+
 ### Getting kubectl in: access entries
 ```output
 $ aws eks update-kubeconfig --region eu-west-2 --name eks-lab
@@ -122,6 +124,8 @@ sequenceDiagram
 The service account carries the annotation `eks.amazonaws.com/role-arn: <role ARN>`. The role's trust policy only accepts `system:serviceaccount:<namespace>:<sa-name>`, so **the wrong namespace means no AWS access**. **EKS Pod Identity** is a newer, simpler alternative.
 
 > 🔧 It's the same idea as the ECS **task role**, and the same OIDC trust pattern as GitHub Actions.
+
+> 🔧 **In my EKS project:** roles `cert-manager` and `external-dns`, each trusting one service account and limited to the `lab.myegh.com` zone. cert-manager also needed `fsGroup: 1001` to read the token file.
 
 ### Check
 ? `aws sts get-caller-identity` works, but `kubectl get nodes` says "You must be logged in to the server". What's missing?
@@ -196,6 +200,8 @@ resource "helm_release" "cert_manager" {
 ```
 > ⚠️ The Helm and Kubernetes providers need a cluster that **already exists**. Many teams put add-ons in a **second Terraform stack** applied after the cluster.
 
+> 🔧 **In my EKS project:** four `helm_release`s (nginx-ingress, cert-manager, external-dns, argo-cd) with `depends_on = [module.eks]`. Without it, charts were "forbidden" on a fresh build because admin access didn't exist yet.
+
 ### Check
 ? Which Helm command installs a chart if it's missing and upgrades it if it's there?
 - [ ] `helm install --force`
@@ -257,6 +263,8 @@ spec:
 ```
 > ⚠️ Test with Let's Encrypt **staging** (production has strict rate limits), then switch the server URL.
 
+> 🔧 **In my EKS project:** the certificate failed with **NXDOMAIN**: cert-manager looked the name up before ExternalDNS had created it, and the "doesn't exist" answer was cached. Fix: DNS first, then the certificate; SOA negative TTL lowered to 60 s.
+
 ### ExternalDNS: records from Ingresses
 **ExternalDNS** watches Ingresses (and Services) and creates the matching Route 53 records, plus TXT "ownership" records so it only ever changes records **it** made.
 
@@ -271,6 +279,8 @@ serviceAccount:
     eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/external-dns
 ```
 An Ingress then only needs `cert-manager.io/cluster-issuer: letsencrypt` and a `tls:` block. The certificate **and** the DNS record appear automatically.
+
+> 🔧 **In my EKS project:** `domainFilters: [lab.myegh.com]`, `policy: sync` and `txtOwnerId: eks-lab`, so it only deletes records it owns.
 
 ### Check
 ? How does cert-manager prove you own the domain in this setup?
@@ -328,6 +338,8 @@ spec:
 - **Sync** = apply Git's changes. **Prune** = delete what was removed from Git. **Self-heal** = undo manual edits.
 - First admin password: `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d`
 - Private repo errors ("authentication required")? Add the repo's credentials in Argo CD.
+
+> 🔧 **In my EKS project:** `argocd/memos-app.yaml` watches `k8s/` on `main` with `prune` and `selfHeal`. Changing replicas 1 → 2 in Git scaled the pods with no kubectl.
 
 ### Check
 ? What do `prune` and `selfHeal` do in Argo CD?
@@ -416,6 +428,8 @@ Kubernetes itself creates some AWS resources (the **NLB**, **DNS records**, **EB
 flowchart LR
   A["1. delete Argo CD apps<br/>(Ingresses, DNS records go)"] --> B["2. helm uninstall add-ons<br/>(the controller's NLB goes)"] --> C["3. terraform destroy"] --> D["4. check EC2 → Load Balancers,<br/>Route 53, EBS volumes"]
 ```
+
+> 🔧 **In my EKS project:** `make destroy` deletes the Argo CD Application → Memos → NGINX (the NLB) → everything else, then `make check` proves nothing billable is left.
 
 ### Check
 ? You ran `terraform destroy` first and it hung deleting the VPC. Why?

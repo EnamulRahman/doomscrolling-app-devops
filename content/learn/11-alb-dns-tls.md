@@ -30,6 +30,8 @@ flowchart LR
 
 > 🔧 **In Memos:** an **internet-facing ALB** in the two public subnets.
 
+> 🔧 **In my EKS project:** I used an **NLB** (layer 4) in front of the NGINX Ingress controller, which does the layer 7 routing and HTTPS. An ALB would have needed the AWS Load Balancer Controller.
+
 ### Check
 ? A game server needs fixed IP addresses and plain TCP on a custom port. Which load balancer fits?
 - [ ] ALB
@@ -77,6 +79,8 @@ The ALB keeps requesting a **path** on every target:
 
 > ⚠️ If **every** target is unhealthy, the ALB "fails open" and sends traffic to all of them anyway, so you usually see 502s, not 503s.
 
+> 🔧 **In my EKS project:** a 502 from NGINX. The endpoints were fine; the pod logs showed Memos "running on port 0" because Kubernetes injected `MEMOS_PORT=tcp://…` for the Service named memos. Fix: `enableServiceLinks: false` and `MEMOS_PORT: "5230"`.
+
 ### Check
 ? Right after a deploy the ALB returns **503**. What's the most likely situation?
 - [ ] The certificate expired
@@ -96,6 +100,8 @@ flowchart LR
   HZ --> A["A (alias) memos.example.com → ALB"]
   HZ --> V["CNAME _abc.memos.example.com → ACM validation"]
 ```
+
+> 🔧 **In my EKS project:** a separate hosted zone, `lab.myegh.com`, delegated from `myegh.com` with 4 NS records, so cert-manager and ExternalDNS can't touch the main domain.
 
 ### Alias records
 An **alias** record is Route 53's special A/AAAA record that points at an AWS resource (ALB, CloudFront, S3 website…):

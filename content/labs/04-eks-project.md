@@ -533,7 +533,7 @@ jobs:
           code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 https://{{fqdn}}{{health}})
           [ "$code" = "200" ] || { echo "Health check failed: $code"; exit 1; }
 ```
-> 🔧 Optional: swap the last two steps for **Argo CD**. The pipeline commits `image.tag` to Git, and Argo CD syncs it (see the EKS assignment track).
+> 🔧 Optional: swap the last two steps for **Argo CD**. The pipeline commits `image.tag` to Git, and Argo CD syncs it (see the My EKS project track).
 
 ## Roll back
 $ helm rollback {{app}} -n {{app}}

@@ -65,6 +65,8 @@ If you did the ECS Lab, most ideas map straight across:
 
 > 🔧 **Interview answer, "ECS or Kubernetes?":** ECS is simpler and AWS-only. Kubernetes is the open-source standard: it runs on any cloud and has a huge ecosystem (Helm, Argo CD, cert-manager), but there's more to learn and operate.
 
+> 🔧 **In my EKS project:** I've built Memos both ways: ECS Fargate first, then EKS with NGINX, cert-manager, ExternalDNS and Argo CD. See the **My EKS project** module and Lab track.
+
 ### Check
 ? What does "desired state" mean in Kubernetes?
 - [ ] The state you hope the app reaches after testing
@@ -200,6 +202,8 @@ flowchart LR
 ```
 > ⚠️ Always check the context before destructive commands: `kubectl config current-context`.
 
+> 🔧 **In my EKS project:** `aws eks update-kubeconfig --region eu-west-2 --name eks-lab` writes the context. Rerun it after every rebuild: the new cluster has a new address and certificate.
+
 ### Check
 ? What do you need installed to run a kind cluster?
 - [ ] An AWS account
@@ -310,6 +314,8 @@ $ kubectl get pods -l app=game
 | your own (`game`, `monitoring`, `cert-manager`…) | one app or add-on each |
 
 Use `-n <namespace>` for one, `-A` for all.
+
+> 🔧 **In my EKS project:** `memos`, `nginx-ingress`, `cert-manager`, `external-dns` and `argocd`, one per component.
 
 ### Imperative vs declarative
 | | Imperative | Declarative |
