@@ -605,6 +605,7 @@
   const tabs = {
     current: null,
     show(name) {
+      if (!Object.hasOwn(views, name)) name = "learn";
       this.current = name; S.ui.tab = name; save();
       document.querySelectorAll(".view").forEach((v) => (v.hidden = v.dataset.tab !== name));
       document.querySelectorAll(".tabbar button").forEach((b) => b.setAttribute("aria-current", b.dataset.tab === name ? "page" : "false"));
@@ -707,8 +708,9 @@
     }
     // Quiz: keep the higher right/wrong tallies (max, not sum, so re-syncing doesn't double count)
     for (const [id, r] of Object.entries(obj(d.quiz))) {
-      const mine = (S.quiz[id] ||= { r: 0, w: 0 });
-      mine.r = Math.max(mine.r || 0, +r.r || 0); mine.w = Math.max(mine.w || 0, +r.w || 0);
+      if (!safeKey(id) || !r || typeof r !== "object") continue;
+      const mine = Object.hasOwn(S.quiz, id) ? S.quiz[id] : (S.quiz[id] = { r: 0, w: 0 });
+      mine.r = Math.max(mine.r || 0, Math.min(+r.r || 0, 1e6)); mine.w = Math.max(mine.w || 0, Math.min(+r.w || 0, 1e6));
     }
     // Scenarios: answered anywhere counts; a right answer beats a wrong one
     for (const [id, v] of Object.entries(obj(d.scen))) if (v === "r" || v === "w") S.scen[id] = S.scen[id] === "r" ? "r" : v;
@@ -716,13 +718,20 @@
     for (const [k, v] of Object.entries(obj(d.lab))) if (v) S.lab[k] = 1;
     // My project: fill in fields that are empty here (never overwrite what you typed on this device)
     S.project ||= {};
-    for (const [k, v] of Object.entries(obj(d.project))) if (!S.project[k] && typeof v === "string") S.project[k] = v.replace(/[<>"'`]/g, "").slice(0, 120);
+    const fields = new Set(PROJECT_FIELDS.map(([k]) => k));
+    for (const [k, v] of Object.entries(obj(d.project))) if (fields.has(k) && !S.project[k] && typeof v === "string") S.project[k] = v.replace(/[<>"'`]/g, "").slice(0, 120);
     // Pick up where the other device left off (tab, module, lab track and stage, filters)
-    for (const [k, v] of Object.entries(obj(d.ui))) if (typeof v === "string" || typeof v === "number") S.ui[k] = v;
+    const ui = obj(d.ui), word = (v) => typeof v === "string" && /^[\w-]{1,60}$/.test(v);
+    if (word(ui.tab) && Object.hasOwn(views, ui.tab)) S.ui.tab = ui.tab;
+    if (MODULES.some((m) => m.id === ui.module)) S.ui.module = ui.module;
+    if (LAB.some((t) => t.id === ui.labTrack)) S.ui.labTrack = ui.labTrack;
+    for (const k of ["quiz", "scen"]) if (word(ui[k])) S.ui[k] = ui[k];
+    if (Number.isInteger(ui.stage) && ui.stage >= 0 && ui.stage < 100) S.ui.stage = ui.stage;
     flush();
     const after = count();
     return { cards: after.cards - before.cards, quiz: after.quiz - before.quiz, scen: after.scen - before.scen, lab: after.lab - before.lab };
   }
+  const safeKey = (k) => typeof k === "string" && k.length <= 200 && !["__proto__", "constructor", "prototype"].includes(k);
   function count() {
     return { cards: Object.values(S.learn).reduce((a, p) => a + Object.keys(p.seen || {}).length, 0), quiz: Object.keys(S.quiz).length, scen: Object.keys(S.scen).length, lab: Object.keys(S.lab).length };
   }
@@ -736,7 +745,7 @@
     lab.track = LAB.find((t) => t.id === S.ui.labTrack) || lab.track;
     Object.keys(rendered).forEach((k) => delete rendered[k]);
     if (sheet.open) sheet.close();
-    tabs.show(S.ui.tab && views[S.ui.tab] ? S.ui.tab : "learn");
+    tabs.show(Object.hasOwn(views, S.ui.tab) ? S.ui.tab : "learn");
     if (res && res.stale) toast("Your devices are on different versions of the app. Refresh both (pull down, or Ctrl+Shift+R), then sync again.", true);
     else toast(res ? summary(res) : "That doesn't look like a valid sync link. Try copying it again.", !res);
   }
@@ -779,6 +788,6 @@
   window.addEventListener("hashchange", syncFromHash);
   window.DS_SYNC = { exportCode, importCode, state: () => S };
 
-  syncFromHash().then((done) => { if (!done) tabs.show(S.ui.tab && views[S.ui.tab] ? S.ui.tab : "learn"); });
+  syncFromHash().then((done) => { if (!done) tabs.show(Object.hasOwn(views, S.ui.tab) ? S.ui.tab : "learn"); });
   if ("serviceWorker" in navigator && /^https:|^http:\/\/localhost/.test(location.href)) navigator.serviceWorker.register("sw.js").catch(() => {});
 })();

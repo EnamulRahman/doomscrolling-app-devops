@@ -34,7 +34,7 @@ Progress is saved in your browser: Learn cards seen, ticked Lab steps, Quiz and 
 
 It's free and needs no account. The progress is packed (a few hundred characters) into the `#sync=` part of the link. Browsers never send that part to a server, so nothing is stored online. Both devices need to be on the same version of the app, so refresh both first if the app says they differ.
 
-Test: `python3 -m http.server 8766`, then `node tests/sync.test.js` (needs Playwright).
+Tests: `python3 -m http.server 8766`, then `node tests/sync.test.js` and `node tests/sync-hostile.test.js` (needs Playwright). The second one checks that a tampered link can't break the app or pollute JavaScript objects.
 
 ## Run it
 
